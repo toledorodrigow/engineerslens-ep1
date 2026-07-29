@@ -1,0 +1,405 @@
+<!-- Biosensor Binding Lab — Rod's Science / The Engineer's Lens
+     The RECOGNITION half of a biosensor, made interactive: receptors on a sensor surface,
+     analyte you add by concentration, real binding kinetics (dθ/dt = k_on·C·(1−θ) − k_off·θ)
+     driving a live sensorgram and dose–response curve. Specificity is built in — decoys bounce.
+     Self-contained: no external assets. Screen-record it, or embed the published page. -->
+<style>
+  :root{
+    --ground:#0C0E13; --panel:#141821; --panel2:#1b2029; --line:#242b36;
+    --ink:#ECEDEF; --muted:#8b93a0; --faint:#5b6270;
+    --accent:#4FD1E8; --accent-dim:#2a7f92;
+    --target:#3DF06A; --decoyA:#F45B96; --decoyB:#FCE79D; --receptor:#9198A3;
+    --good:#34D399; --warn:#E8B24C;
+    --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+    --sans:Arial,Helvetica,"Segoe UI",system-ui,sans-serif;
+  }
+  *{box-sizing:border-box}
+  .lab{background:var(--ground);color:var(--ink);font-family:var(--sans);
+    min-height:100vh;padding:22px;display:flex;flex-direction:column;gap:16px;line-height:1.45}
+  .lab h1{font-size:22px;margin:0;font-weight:700;letter-spacing:.2px}
+  .eyebrow{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--accent);font-weight:700;margin:0 0 4px}
+  .sub{color:var(--muted);font-size:14px;margin:2px 0 0;max-width:70ch}
+  .grid{display:grid;grid-template-columns:1.55fr 1fr;gap:16px;align-items:stretch}
+  @media(max-width:860px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+  .card h2{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:0 0 10px;font-weight:700}
+  canvas{display:block;width:100%;border-radius:10px;background:#0a0c11}
+  #scene{aspect-ratio:16/10}
+  #sensorgram{aspect-ratio:16/7}
+  #isotherm{aspect-ratio:16/7}
+  .rail{display:flex;flex-direction:column;gap:16px}
+  .readouts{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+  .stat{flex:1;min-width:96px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:9px 11px}
+  .stat .k{font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+  .stat .v{font-family:var(--mono);font-size:19px;font-variant-numeric:tabular-nums;margin-top:2px}
+  .pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;border-radius:999px;padding:3px 10px;border:1px solid}
+  .pill.assoc{color:var(--accent);border-color:var(--accent-dim);background:#4fd1e814}
+  .pill.wash{color:var(--warn);border-color:#5a4a24;background:#e8b24c14}
+  .pill .dot{width:7px;height:7px;border-radius:50%;background:currentColor}
+  .controls{display:grid;grid-template-columns:1fr 1fr;gap:14px 18px}
+  @media(max-width:520px){.controls{grid-template-columns:1fr}}
+  .field{display:flex;flex-direction:column;gap:5px}
+  .field .row{display:flex;justify-content:space-between;align-items:baseline}
+  .field label{font-size:12.5px;color:var(--ink);font-weight:600}
+  .field .num{font-family:var(--mono);font-size:13px;color:var(--accent);font-variant-numeric:tabular-nums}
+  .field .hint{font-size:11px;color:var(--faint)}
+  input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:5px;border-radius:3px;
+    background:linear-gradient(90deg,var(--accent-dim),var(--accent));outline:none;cursor:pointer}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;
+    background:var(--ink);border:2px solid var(--accent);cursor:pointer}
+  input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:var(--ink);border:2px solid var(--accent);cursor:pointer}
+  input[type=range]:focus-visible{box-shadow:0 0 0 3px #4fd1e840}
+  .seg{display:inline-flex;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:3px;gap:3px}
+  .seg button{font:inherit;font-size:12.5px;color:var(--muted);background:none;border:0;border-radius:7px;padding:6px 11px;cursor:pointer}
+  .seg button.on{background:var(--accent);color:#04222a;font-weight:700}
+  .seg button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .btns{display:flex;gap:9px;flex-wrap:wrap;margin-top:4px}
+  .btn{font:inherit;font-weight:700;font-size:13px;border-radius:10px;padding:9px 15px;cursor:pointer;border:1px solid var(--line);background:var(--panel2);color:var(--ink)}
+  .btn.primary{background:var(--accent);color:#04222a;border-color:transparent}
+  .btn.ghost{background:none}
+  .btn:hover{filter:brightness(1.08)} .btn:active{transform:translateY(1px)}
+  .btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:10px}
+  .legend span{display:inline-flex;align-items:center;gap:6px}
+  .legend i{width:11px;height:11px;border-radius:3px;display:inline-block}
+  .foot{color:var(--faint);font-size:12px}
+  .foot b{color:var(--muted)}
+  code{font-family:var(--mono);background:var(--panel2);border:1px solid var(--line);border-radius:5px;padding:1px 5px;font-size:12px;color:var(--accent)}
+  @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+
+<div class="lab">
+  <header>
+    <p class="eyebrow">The Engineer's Lens · Virtual Lab</p>
+    <h1>Biosensor Binding Lab</h1>
+    <p class="sub">The half a circuit can't simulate: <b style="color:var(--ink)">molecular recognition</b>.
+      Add analyte, watch it bind the receptors, and read the signal — the same
+      recognition&nbsp;→&nbsp;transduction story behind every biosensor. Only the matching shape binds.</p>
+  </header>
+
+  <div class="grid">
+    <section class="card">
+      <h2>Sensor surface</h2>
+      <canvas id="scene"></canvas>
+      <div class="legend">
+        <span><i style="background:#3DF06A"></i>target analyte</span>
+        <span><i style="background:#F45B96"></i>decoy</span>
+        <span><i style="background:#FCE79D"></i>decoy</span>
+        <span><i style="background:#9198A3"></i>receptor</span>
+      </div>
+    </section>
+
+    <div class="rail">
+      <section class="card">
+        <h2>Sensorgram — signal vs time</h2>
+        <canvas id="sensorgram"></canvas>
+      </section>
+      <section class="card">
+        <h2>Dose–response — θ = C / (C + K<sub>d</sub>)</h2>
+        <canvas id="isotherm"></canvas>
+      </section>
+    </div>
+  </div>
+
+  <section class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+      <h2 style="margin:0">Controls</h2>
+      <span id="phasePill" class="pill assoc"><span class="dot"></span><span id="phaseText">binding</span></span>
+    </div>
+
+    <div class="readouts">
+      <div class="stat"><div class="k">Occupancy θ</div><div class="v" id="rOcc">0%</div></div>
+      <div class="stat"><div class="k">Signal</div><div class="v" id="rSig">0.00</div></div>
+      <div class="stat"><div class="k">Equilibrium θ</div><div class="v" id="rEq">0%</div></div>
+      <div class="stat"><div class="k">K<sub>d</sub></div><div class="v" id="rKd">—</div></div>
+    </div>
+
+    <div class="controls" style="margin-top:14px">
+      <div class="field">
+        <div class="row"><label for="conc">Analyte concentration</label><span class="num" id="concN">50 nM</span></div>
+        <input id="conc" type="range" min="1" max="500" value="50" step="1">
+        <span class="hint">More analyte → faster binding and higher plateau.</span>
+      </div>
+      <div class="field">
+        <div class="row"><label for="kd">Affinity (K<sub>d</sub>)</label><span class="num" id="kdN">10 nM</span></div>
+        <input id="kd" type="range" min="1" max="200" value="10" step="1">
+        <span class="hint">Lower K<sub>d</sub> = tighter binding, slower to wash off.</span>
+      </div>
+      <div class="field">
+        <label>Receptor · transducer</label>
+        <div class="seg" id="typeSeg" role="tablist">
+          <button data-type="antibody" class="on">Antibody · SPR</button>
+          <button data-type="enzyme">Enzyme · current</button>
+          <button data-type="dna">DNA · fluorescence</button>
+        </div>
+        <span class="hint" id="typeHint">Antibody grips the antigen; an SPR transducer reads the mass that binds.</span>
+      </div>
+      <div class="field">
+        <label>Run</label>
+        <div class="btns">
+          <button class="btn primary" id="addBtn">Add analyte</button>
+          <button class="btn" id="washBtn">Wash</button>
+          <button class="btn ghost" id="resetBtn">Reset</button>
+        </div>
+        <span class="hint">Wash removes free analyte — bound analyte falls off at rate k<sub>off</sub>.</span>
+      </div>
+    </div>
+
+    <p class="foot" style="margin-top:14px">Model: <b>dθ/dt = k<sub>on</sub>·C·(1−θ) − k<sub>off</sub>·θ</b>,
+      with <b>k<sub>off</sub> = k<sub>on</sub>·K<sub>d</sub></b>. Signal = θ × transducer gain. This is the
+      recognition layer that pairs with the electronic readout in <code>build/</code>.</p>
+  </section>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  const C = {ground:"#0C0E13",ink:"#ECEDEF",muted:"#8b93a0",faint:"#5b6270",accent:"#4FD1E8",
+    target:"#3DF06A",decoyA:"#F45B96",decoyB:"#FCE79D",receptor:"#9198A3",good:"#34D399",warn:"#E8B24C"};
+  const reduced = matchMedia("(prefers-reduced-motion:reduce)").matches;
+
+  // ---- simulation state --------------------------------------------------
+  const N_REC = 13;                      // receptors on the surface
+  const KON = 0.015;                     // /(nM·s) — tuned so binding is watchable
+  const st = {
+    conc:50, kd:10, type:"antibody",
+    phase:"assoc",                       // "assoc" (analyte present) | "wash"
+    theta:0, t:0,
+    rec:[], parts:[], hist:[], firstWashT:null
+  };
+
+  const TYPES = {
+    antibody:{analyte:C.target, hint:"Antibody grips the antigen; an SPR transducer reads the mass that binds.",
+      sig:"SPR response"},
+    enzyme:{analyte:C.target, hint:"Enzyme converts its substrate; the reaction current is the signal (amperometric).",
+      sig:"current"},
+    dna:{analyte:C.target, hint:"A DNA probe pairs with its complementary strand; a fluorophore lights up when it binds.",
+      sig:"fluorescence"}
+  };
+
+  function resetSim(){
+    st.theta=0; st.t=0; st.hist=[]; st.phase="assoc"; st.firstWashT=null;
+    st.rec = [];
+    for(let i=0;i<N_REC;i++) st.rec.push({bound:false, wob:Math.random()*6.28, t01:0});
+    seedParticles();
+  }
+  function targetPartCount(){ return st.phase==="wash" ? 0 : Math.round(6 + st.conc/500*90); }
+  function seedParticles(){
+    st.parts = [];
+    const n = targetPartCount();
+    for(let i=0;i<n;i++) st.parts.push(mkPart("target"));
+    for(let i=0;i<7;i++) st.parts.push(mkPart(Math.random()<0.5?"decoyA":"decoyB")); // specificity foils
+  }
+  function mkPart(kind){
+    return {kind, x:Math.random(), y:0.08+Math.random()*0.62,
+      vx:(Math.random()-0.5)*0.0016, vy:(Math.random()-0.5)*0.0016, r:kind==="target"?5.2:5.0,
+      fade:1};
+  }
+
+  // ---- kinetics: θ is the source of truth; receptors + charts follow it ---
+  function step(dt){
+    const kon=KON, koff=KON*st.kd;
+    const Ceff = st.phase==="wash" ? 0 : st.conc;
+    const dtheta = (kon*Ceff*(1-st.theta) - koff*st.theta)*dt;
+    st.theta = Math.min(1, Math.max(0, st.theta + dtheta));
+    st.t += dt;
+
+    // reconcile bound-receptor count to θ (stochastic, so it looks alive)
+    const want = Math.round(st.theta*N_REC);
+    let have = st.rec.reduce((a,r)=>a+(r.bound?1:0),0);
+    if(have<want){ const free=st.rec.filter(r=>!r.bound); shuffle(free);
+      for(let i=0;i<want-have && i<free.length;i++){free[i].bound=true;free[i].t01=0;} }
+    else if(have>want){ const bnd=st.rec.filter(r=>r.bound); shuffle(bnd);
+      for(let i=0;i<have-want && i<bnd.length;i++){bnd[i].bound=false;} }
+    st.rec.forEach(r=>{ if(r.bound && r.t01<1) r.t01=Math.min(1,r.t01+dt*4); });
+
+    // history for the sensorgram (keep ~34 s)
+    st.hist.push({t:st.t, th:st.theta, wash:st.phase==="wash"});
+    while(st.hist.length && st.t-st.hist[0].t>34) st.hist.shift();
+
+    // particles: drift, bounce; in wash they get carried away
+    const want_n = targetPartCount();
+    const cur_n = st.parts.filter(p=>p.kind==="target").length;
+    if(st.phase==="assoc" && cur_n<want_n) st.parts.push(mkPart("target"));
+    st.parts.forEach(p=>{
+      if(!reduced){ p.x+=p.vx; p.y+=p.vy;
+        if(p.x<0.02||p.x>0.98) p.vx*=-1; if(p.y<0.05||p.y>0.74) p.vy*=-1;
+        p.vx+=(Math.random()-0.5)*0.0006; p.vy+=(Math.random()-0.5)*0.0006;
+        p.vx=Math.max(-0.003,Math.min(0.003,p.vx)); p.vy=Math.max(-0.003,Math.min(0.003,p.vy)); }
+      if(st.phase==="wash"){ p.y-=0.006; p.fade-=0.012; }
+    });
+    st.parts = st.parts.filter(p=>p.fade>0.02 && p.y>-0.05);
+  }
+  function shuffle(a){ for(let i=a.length-1;i>0;i--){const j=(Math.random()*(i+1))|0;[a[i],a[j]]=[a[j],a[i]];} }
+
+  // ---- canvases (DPR-aware) ----------------------------------------------
+  function ctxOf(id){
+    const cv=document.getElementById(id), ctx=cv.getContext("2d");
+    function fit(){ const dpr=Math.min(devicePixelRatio||1,2), r=cv.getBoundingClientRect();
+      cv.width=Math.round(r.width*dpr); cv.height=Math.round(r.height*dpr);
+      ctx.setTransform(dpr,0,0,dpr,0,0); cv._w=r.width; cv._h=r.height; }
+    return {cv,ctx,fit};
+  }
+  const scene=ctxOf("scene"), sg=ctxOf("sensorgram"), iso=ctxOf("isotherm");
+  function fitAll(){ scene.fit(); sg.fit(); iso.fit(); }
+  addEventListener("resize", fitAll);
+
+  // ---- draw: sensor scene ------------------------------------------------
+  function drawScene(){
+    const {ctx,cv}=scene, W=cv._w, H=cv._h; ctx.clearRect(0,0,W,H);
+    const surfY=H*0.80;
+    // solution tint
+    const g=ctx.createLinearGradient(0,0,0,surfY); g.addColorStop(0,"#0d1622"); g.addColorStop(1,"#0a1119");
+    ctx.fillStyle=g; ctx.fillRect(0,0,W,surfY);
+    // free particles
+    st.parts.forEach(p=>{ const x=p.x*W, y=p.y*surfY;
+      ctx.globalAlpha=p.fade; ctx.lineWidth=1.4; ctx.strokeStyle=C.receptor;
+      if(p.kind==="target"){ ctx.fillStyle=C.target; tri(ctx,x,y,p.r); }
+      else if(p.kind==="decoyA"){ ctx.fillStyle=C.decoyA; ctx.beginPath();ctx.rect(x-p.r,y-p.r,p.r*2,p.r*2);ctx.fill();ctx.stroke(); }
+      else { ctx.fillStyle=C.decoyB; diamond(ctx,x,y,p.r); }
+      ctx.globalAlpha=1;
+    });
+    // sensor surface (the transducer)
+    ctx.fillStyle="#161c26"; ctx.fillRect(0,surfY,W,H-surfY);
+    ctx.strokeStyle=C.accent; ctx.globalAlpha=.6; ctx.lineWidth=2; ctx.beginPath();
+    ctx.moveTo(0,surfY+1); ctx.lineTo(W,surfY+1); ctx.stroke(); ctx.globalAlpha=1;
+    ctx.fillStyle=C.muted; ctx.font="11px "+fontSans(); ctx.textAlign="left";
+    ctx.fillText("transducer surface", 10, H-9);
+    // receptors
+    st.rec.forEach((r,i)=>{ const x=(i+0.5)/N_REC*W, y=surfY;
+      drawReceptor(ctx,x,y,r); });
+  }
+  function drawReceptor(ctx,x,y,r){
+    const t=st.type, sway=reduced?0:Math.sin(st.t*1.4+r.wob)*2;
+    ctx.strokeStyle=C.receptor; ctx.lineWidth=2.4; ctx.lineCap="round";
+    const h=26;
+    if(t==="dna"){ // twin strands
+      ctx.beginPath(); for(let k=0;k<=10;k++){const yy=y-k/10*h; ctx.lineTo(x-4+sway*(k/10)+Math.sin(k)*2,yy);} ctx.stroke();
+      ctx.beginPath(); for(let k=0;k<=10;k++){const yy=y-k/10*h; ctx.lineTo(x+4+sway*(k/10)-Math.sin(k)*2,yy);} ctx.stroke();
+    } else if(t==="enzyme"){ // pocket
+      ctx.beginPath(); ctx.arc(x+sway,y-12,10,0.15*Math.PI,0.85*Math.PI,true); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x+sway,y); ctx.lineTo(x+sway,y-6); ctx.stroke();
+    } else { // antibody Y
+      ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(x+sway,y-h*0.55); ctx.stroke();
+      const bx=x+sway, by=y-h*0.55;
+      ctx.beginPath(); ctx.moveTo(bx,by); ctx.lineTo(bx-8,by-h*0.5); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(bx,by); ctx.lineTo(bx+8,by-h*0.5); ctx.stroke();
+    }
+    if(r.bound){ // bound analyte glyph, easing in + a little glow
+      const by=y-h-2, ease=r.t01*r.t01*(3-2*r.t01), yy=y-8-(h-6)*ease;
+      ctx.globalAlpha=ease; ctx.save(); ctx.shadowColor=C.target; ctx.shadowBlur=10;
+      ctx.fillStyle=C.target; ctx.strokeStyle=C.receptor; ctx.lineWidth=1.4;
+      if(t==="dna"){ ctx.fillStyle=C.decoyB; ctx.beginPath();
+        for(let k=0;k<=10;k++){const p=y-k/10*h; ctx.lineTo(x+sway+Math.sin(k+1)*2,p);} ctx.lineWidth=2.4;ctx.strokeStyle=C.decoyB;ctx.stroke(); }
+      else if(t==="enzyme"){ ctx.beginPath(); ctx.arc(x+sway,yy,5,0,7); ctx.fill(); ctx.stroke(); }
+      else { tri(ctx,x+sway,yy,5.4); }
+      ctx.restore(); ctx.globalAlpha=1;
+    }
+  }
+  function tri(ctx,x,y,r){ ctx.beginPath(); ctx.moveTo(x,y-r); ctx.lineTo(x+r*0.9,y+r*0.7); ctx.lineTo(x-r*0.9,y+r*0.7); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+  function diamond(ctx,x,y,r){ ctx.beginPath(); ctx.moveTo(x,y-r); ctx.lineTo(x+r,y); ctx.lineTo(x,y+r); ctx.lineTo(x-r,y); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+  function fontSans(){ return "Arial,Helvetica,system-ui,sans-serif"; }
+
+  // ---- draw: sensorgram --------------------------------------------------
+  function drawSensorgram(){
+    const {ctx,cv}=sg, W=cv._w, H=cv._h, pad=26; ctx.clearRect(0,0,W,H);
+    const x0=pad, x1=W-8, y0=H-18, y1=8, span=34;
+    grid(ctx,x0,x1,y0,y1,4);
+    if(st.hist.length<2){ axisLabels(ctx,x0,y0,"time →","θ"); return; }
+    const t1=st.t, t0=Math.max(0,t1-span);
+    const X=t=>x0+(t-t0)/span*(x1-x0), Y=th=>y0+(y1-y0)*th;
+    // wash shading
+    let washStart=null;
+    st.hist.forEach(h=>{ if(h.wash&&washStart===null) washStart=h.t; });
+    if(washStart!==null){ ctx.fillStyle="#e8b24c12"; ctx.fillRect(X(Math.max(washStart,t0)),y1,x1-X(Math.max(washStart,t0)),y0-y1); }
+    // area + line
+    ctx.beginPath(); ctx.moveTo(X(st.hist[0].t),y0);
+    st.hist.forEach(h=>ctx.lineTo(X(h.t),Y(h.th))); ctx.lineTo(X(st.hist[st.hist.length-1].t),y0); ctx.closePath();
+    const ar=ctx.createLinearGradient(0,y1,0,y0); ar.addColorStop(0,"#4fd1e83a"); ar.addColorStop(1,"#4fd1e800");
+    ctx.fillStyle=ar; ctx.fill();
+    ctx.beginPath(); st.hist.forEach((h,i)=>{const fx=X(h.t),fy=Y(h.th); i?ctx.lineTo(fx,fy):ctx.moveTo(fx,fy);});
+    ctx.strokeStyle=C.accent; ctx.lineWidth=2.2; ctx.stroke();
+    // endpoint
+    const last=st.hist[st.hist.length-1];
+    ctx.fillStyle=C.accent; ctx.beginPath(); ctx.arc(X(last.t),Y(last.th),3.5,0,7); ctx.fill();
+    axisLabels(ctx,x0,y0,"time →","θ");
+  }
+  // ---- draw: dose–response isotherm --------------------------------------
+  function drawIsotherm(){
+    const {ctx,cv}=iso, W=cv._w, H=cv._h, pad=26; ctx.clearRect(0,0,W,H);
+    const x0=pad,x1=W-8,y0=H-18,y1=8, Cmax=500;
+    grid(ctx,x0,x1,y0,y1,4);
+    const X=c=>x0+c/Cmax*(x1-x0), Y=th=>y0+(y1-y0)*th;
+    // Langmuir curve θ=C/(C+Kd)
+    ctx.beginPath();
+    for(let c=0;c<=Cmax;c+=4){ const th=c/(c+st.kd); const fx=X(c),fy=Y(th); c?ctx.lineTo(fx,fy):ctx.moveTo(fx,fy); }
+    ctx.strokeStyle=C.muted; ctx.lineWidth=2; ctx.stroke();
+    // Kd guide (θ=0.5 at C=Kd)
+    ctx.setLineDash([3,4]); ctx.strokeStyle="#4fd1e855"; ctx.lineWidth=1;
+    ctx.beginPath(); ctx.moveTo(X(st.kd),y0); ctx.lineTo(X(st.kd),Y(0.5)); ctx.lineTo(x0,Y(0.5)); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle=C.faint; ctx.font="10px "+fontSans(); ctx.textAlign="center";
+    ctx.fillText("Kd", X(st.kd), y0+13);
+    // equilibrium point (ghost) + live point
+    const eq=st.conc/(st.conc+st.kd);
+    ctx.fillStyle="#ffffff30"; ctx.beginPath(); ctx.arc(X(st.conc),Y(eq),4,0,7); ctx.fill();
+    ctx.fillStyle=C.accent; ctx.beginPath(); ctx.arc(X(st.conc),Y(st.theta),4.5,0,7); ctx.fill();
+    axisLabels(ctx,x0,y0,"concentration →","θ");
+  }
+  function grid(ctx,x0,x1,y0,y1,n){ ctx.strokeStyle="#ffffff10"; ctx.lineWidth=1;
+    for(let i=0;i<=n;i++){ const y=y0+(y1-y0)*i/n; ctx.beginPath(); ctx.moveTo(x0,y); ctx.lineTo(x1,y); ctx.stroke(); }
+    ctx.strokeStyle="#ffffff22"; ctx.beginPath(); ctx.moveTo(x0,y0); ctx.lineTo(x1,y0); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x0,y0); ctx.lineTo(x0,y1); ctx.stroke(); }
+  function axisLabels(ctx,x0,y0,xl,yl){ const w=ctx.canvas._w||300;
+    ctx.fillStyle=C.faint; ctx.font="10px "+fontSans();
+    ctx.textAlign="right"; ctx.fillText(xl, w-8, y0+13);
+    ctx.textAlign="left"; ctx.fillText(yl, 6, 12);
+  }
+
+  // ---- readouts + controls ----------------------------------------------
+  const $=id=>document.getElementById(id);
+  function refreshReadouts(){
+    const eq=st.conc/(st.conc+st.kd);
+    $("rOcc").textContent=Math.round(st.theta*100)+"%";
+    $("rSig").textContent=st.theta.toFixed(2);
+    $("rEq").textContent=Math.round(eq*100)+"%";
+    $("rKd").textContent=st.kd+" nM";
+    const p=$("phasePill"), tx=$("phaseText");
+    if(st.phase==="wash"){ p.className="pill wash"; tx.textContent="washing"; }
+    else { p.className="pill assoc"; tx.textContent="binding"; }
+  }
+  $("conc").addEventListener("input",e=>{ st.conc=+e.target.value; $("concN").textContent=st.conc+" nM";
+    if(st.phase==="assoc"){ const want=targetPartCount(), cur=st.parts.filter(p=>p.kind==="target").length;
+      for(let i=cur;i>want;i--){const idx=st.parts.findIndex(p=>p.kind==="target"); if(idx>=0)st.parts.splice(idx,1);} } });
+  $("kd").addEventListener("input",e=>{ st.kd=+e.target.value; $("kdN").textContent=st.kd+" nM"; });
+  document.querySelectorAll("#typeSeg button").forEach(b=>b.addEventListener("click",()=>{
+    document.querySelectorAll("#typeSeg button").forEach(x=>x.classList.remove("on"));
+    b.classList.add("on"); st.type=b.dataset.type; $("typeHint").textContent=TYPES[st.type].hint;
+  }));
+  $("addBtn").addEventListener("click",()=>{ st.phase="assoc"; st.firstWashT=null; if(st.parts.filter(p=>p.kind==="target").length===0) seedParticles(); });
+  $("washBtn").addEventListener("click",()=>{ st.phase="wash"; st.firstWashT=st.t; });
+  $("resetBtn").addEventListener("click",()=>{ resetSim(); });
+
+  // ---- loop --------------------------------------------------------------
+  let last=performance.now();
+  function frame(now){
+    let dt=(now-last)/1000; last=now; dt=Math.min(dt,0.05);
+    step(dt*1.6);                         // 1.6× so kinetics read at a comfortable pace
+    drawScene(); drawSensorgram(); drawIsotherm(); refreshReadouts();
+    requestAnimationFrame(frame);
+  }
+  fitAll(); resetSim(); $("rKd").textContent=st.kd+" nM"; requestAnimationFrame(frame);
+
+  // Public control surface — handy for scripted, deterministic screen-recordings
+  // (e.g. biosensorLab.concentration(200); biosensorLab.tick(6) to advance 6 s and redraw).
+  window.biosensorLab = {
+    get state(){ return st; },
+    concentration(v){ st.conc=+v; $("conc").value=v; $("concN").textContent=v+" nM"; },
+    affinity(v){ st.kd=+v; $("kd").value=v; $("kdN").textContent=v+" nM"; },
+    receptor(t){ const b=document.querySelector('#typeSeg button[data-type="'+t+'"]'); if(b) b.click(); },
+    add(){ $("addBtn").click(); }, wash(){ $("washBtn").click(); }, reset(){ resetSim(); },
+    tick(sec=1){ const n=Math.max(1,Math.round(sec/0.016)); for(let i=0;i<n;i++) step(0.016*1.6);
+      drawScene(); drawSensorgram(); drawIsotherm(); refreshReadouts(); }
+  };
+})();
+</script>
